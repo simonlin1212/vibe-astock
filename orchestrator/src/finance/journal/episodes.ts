@@ -63,6 +63,8 @@ export interface Episode {
   dividends: number;
   /** 开这一轮那笔流水的录入时间(同日入场时排先后用) */
   created_at: string;
+  /** 开这一轮那笔流水的录入序号(录入时间相同时排先后用;老记录是 0) */
+  created_seq: number;
   first_buy: string;
   last_sell: string | null;
   closed: boolean;
@@ -96,7 +98,7 @@ export interface EpisodeResult {
 }
 
 interface Builder {
-  id: string; symbol: string; name: string; created_at: string;
+  id: string; symbol: string; name: string; created_at: string; created_seq: number;
   trade_ids: string[]; fills: EpisodeFill[];
   from_opening: boolean; has_split: boolean; dividends: number;
   peak: number;
@@ -126,7 +128,7 @@ function finalize(b: Builder, pos: number, cost: number): Episode {
   const ep: Episode = {
     id: b.id, symbol: b.symbol, name: b.name, trade_ids: b.trade_ids, fills: b.fills,
     from_opening: b.from_opening, has_split: b.has_split, dividends: pyRound(b.dividends, 2),
-    created_at: b.created_at, first_buy: buys[0]!.date,
+    created_at: b.created_at, created_seq: b.created_seq, first_buy: buys[0]!.date,
     last_sell: sells.length ? sells[sells.length - 1]!.date : null,
     closed: sells.length > 0 && pos <= EPS,
     buy_shares: pyRound(buyShares, 2), sell_shares: sellShares, open_shares: pyRound(pos, 2),
@@ -198,7 +200,7 @@ export function buildEpisodes(trades: readonly Trade[], cfg: FeeConfig, ledgerIs
     if (t.type === "opening" || t.type === "buy") {
       if (!bk.cur || bk.pos <= EPS) {
         bk.cur = {
-          id: t.id, symbol: t.symbol, name: "", created_at: t.created_at, trade_ids: [], fills: [],
+          id: t.id, symbol: t.symbol, name: "", created_at: t.created_at, created_seq: t.created_seq, trade_ids: [], fills: [],
           from_opening: t.type === "opening", has_split: false, dividends: 0,
           peak: 0, gross: 0, rCost: 0, rShares: 0, rFee: 0, byDate: new Map(), unverified: false,
         };

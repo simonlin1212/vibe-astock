@@ -403,7 +403,7 @@ test("收益率:服务端读台账流水交给收益率工具;手改坏的流水
   const sent = JSON.parse(fs.readFileSync(seen, "utf8")) as { charts: boolean; trades: Record<string, unknown>[] };
   assert.equal(sent.charts, true);
   assert.deepEqual(sent.trades.map((t) => t.symbol), ["600519", "00700.HK"]);
-  assert.deepEqual(Object.keys(sent.trades[0]!).sort(), ["amount", "created_at", "date", "fee", "id", "name", "price", "ratio", "shares", "symbol", "type"]);
+  assert.deepEqual(Object.keys(sent.trades[0]!).sort(), ["amount", "created_at", "created_seq", "date", "fee", "id", "name", "price", "ratio", "shares", "symbol", "type"]);
   assert.deepEqual([sent.trades[0]!.shares, sent.trades[0]!.fee, sent.trades[0]!.amount, sent.trades[1]!.ratio], [100, 5, null, 5]);
 }));
 
@@ -475,7 +475,8 @@ test("导入:先备份原样文件,再一次写进去;只收流水字段;同一�
   assert.equal(saved.length, 3);
   assert.ok(!saved.some((t) => t.id === "trade-偷塞" || "migrated_from" in t || "多余" in t), "只收流水字段");
   assert.equal(saved[0]!.note, "表格第一行");
-  assert.ok(saved[0]!.created_at < saved[1]!.created_at, "同一天:表格里先买后卖,重放也先买后卖");
+  assert.equal(saved[0]!.created_at, saved[1]!.created_at, "一次写进去,录入时间照实记");
+  assert.ok(saved[0]!.created_seq! < saved[1]!.created_seq!, "同一天:表格里先买后卖,序号也是先买后卖,重放跟着先买后卖");
   assert.deepEqual([out.view.method, out.view.issues, out.view.holdings.map((h) => [h.symbol, h.shares])], ["fifo", [], [["000858", 50]]]);
 }));
 

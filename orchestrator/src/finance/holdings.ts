@@ -7,12 +7,12 @@
  * 🔴 现金分红单独记为收入,不改持仓成本;费用计入买入成本、从卖出所得里扣。
  * 🔴 数据不对的流水(卖出超过持有、缺价格、比例不对……)逐条写原因、**不参与计算**,不猜也不补。
  *    跳过一笔卖出会让之后的持有数偏大 —— 所以问题清单必须摆在持仓明细旁边,不能藏。
- * 🔴 同一天:先送转(除权日的成交已按新股本计价),其余按录入顺序(created_at)。
+ * 🔴 同一天:先送转(除权日的成交已按新股本计价),其余按录入顺序(created_at,同一时刻按 created_seq)。
  * 🔴 期初持仓的成本可以是负数:分红 / 送转摊薄之后真实存在(开源版 issue #3)。
  *
  * 纯函数:不读文件、不取行情。读台账、迁移旧持仓在 `holdings_view.ts`。
  */
-import type { LedgerIssue, LedgerRecord } from "../ledger.ts";
+import { seqOf, type LedgerIssue, type LedgerRecord } from "../ledger.ts";
 
 export type CostMethod = "fifo" | "average";
 export const COST_METHODS: Record<CostMethod, string> = { fifo: "先进先出", average: "移动加权平均" };
@@ -23,6 +23,8 @@ export interface Trade {
   id: string; symbol: string; name: string; account: string; type: string; date: string;
   shares: number | null; price: number | null; fee: number | null; amount: number | null; ratio: number | null;
   note: string; migrated_from: string; created_at: string;
+  /** 录入序号(同一时刻录入的几笔靠它排先后);老记录、预演里的是 0 */
+  created_seq: number;
 }
 export interface TradeIssue { id: string; symbol: string; date: string; type: string; why: string }
 /** 先进先出的一个买入批次;unit_cost 已含买入费用、已按送转换算 */
@@ -62,16 +64,17 @@ export function tradeOf(r: LedgerRecord): Trade {
   return {
     id: r.id, symbol: str(r.symbol), name: str(r.name), account: str(r.account), type: str(r.type), date: str(r.date),
     shares: num(r.shares), price: num(r.price), fee: num(r.fee), amount: num(r.amount), ratio: num(r.ratio),
-    note: str(r.note), migrated_from: str(r.migrated_from), created_at: str(r.created_at),
+    note: str(r.note), migrated_from: str(r.migrated_from), created_at: str(r.created_at), created_seq: seqOf(r.created_seq),
   };
 }
 
-/** 重放顺序:日期 → 同日先送转 → 录入顺序 → id(保证同输入同输出) */
+/** 重放顺序:日期 → 同日先送转 → 录入顺序(时间,同一时刻看序号) → id(保证同输入同输出)。与 backtest/portfolio_perf.py 的 replay_key 相同 */
 export function replayOrder(a: Trade, b: Trade): number {
   if (a.date !== b.date) return a.date < b.date ? -1 : 1;
   const sa = a.type === "split" ? 0 : 1, sb = b.type === "split" ? 0 : 1;
   if (sa !== sb) return sa - sb;
   if (a.created_at !== b.created_at) return a.created_at < b.created_at ? -1 : 1;
+  if (a.created_seq !== b.created_seq) return a.created_seq - b.created_seq;
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 

@@ -17,7 +17,7 @@
 import crypto from "node:crypto";
 import { auditNumbers } from "../../arithmetic.ts";
 import { ChatError } from "../../chat.ts";
-import type { LedgerRecord } from "../../ledger.ts";
+import { seqOf, type LedgerRecord } from "../../ledger.ts";
 import { localClock } from "../../notify.ts";
 import { claimTokens, numberBound } from "../../number_fidelity.ts";
 import { ServiceError, agentTurnFor, fetchEndpoint, ledgerCheck, ledgerInsertMany, ledgerList, type ServiceContext } from "../../service.ts";
@@ -674,7 +674,7 @@ export async function shortlineReview(ctx: ServiceContext, query: Record<string,
   if (!validDate(date)) throw new ServiceError("bad_query", "date 要写成 YYYY-MM-DD");
   sweep();
   const records = ledgerList(ctx, LEDGER_KIND)[LEDGER_KIND] ?? [];
-  const versions = records.filter((r) => r.date === date).sort((a, b) => writtenAt(b) - writtenAt(a) || String(b.created_at).localeCompare(String(a.created_at)))
+  const versions = records.filter((r) => r.date === date).sort((a, b) => writtenAt(b) - writtenAt(a) || String(b.created_at).localeCompare(String(a.created_at)) || seqOf(b.created_seq) - seqOf(a.created_seq))
     .map((r) => savedOf(r)).filter((x): x is SavedReview => !!x);
   const counts = new Map<string, number>();
   for (const r of records) counts.set(String(r.date), (counts.get(String(r.date)) ?? 0) + 1);

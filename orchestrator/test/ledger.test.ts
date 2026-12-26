@@ -45,7 +45,7 @@ test("清仓名称备注可选、真实保存重读，旧记录兼容，长备�
   assert.equal(listRecords(root, "closed_position").length, 2);
 });
 
-test("整批新增:全部写进去、id 各不相同、录入时间按传入顺序递增;信封字段由 Core 定", () => {
+test("整批新增:全部写进去、id 各不相同、录入时间照实记、序号按传入顺序递增;信封字段由 Core 定", () => {
   const root = tmpRoot();
   const k = anyKind();
   const one = buildMinimal(k);
@@ -55,8 +55,10 @@ test("整批新增:全部写进去、id 各不相同、录入时间按传入顺�
   assert.ok(added.every((r) => r.created_at.slice(-6) === first.created_at.slice(-6) && r.created_at > first.created_at), `${first.created_at} / ${added[0]!.created_at}`);
   assert.equal(added.length, 3);
   assert.equal(new Set(added.map((r) => r.id)).size, 3);
-  assert.ok(added.every((r) => r.kind === k && r.created_at === r.updated_at));
-  assert.ok(added[0]!.created_at < added[1]!.created_at && added[1]!.created_at < added[2]!.created_at, "同一批按传入顺序逐条晚 1 毫秒");
+  assert.ok(added.every((r) => r.kind === k && r.created_at === r.updated_at && r.created_seq === r.updated_seq));
+  // 同一批是同一个时刻(不再逐条往后挪 1 毫秒,见 ledger.ts「序号」),先后看序号
+  assert.ok(added.every((r) => r.created_at === added[0]!.created_at), "同一批的录入时间照实记");
+  assert.deepEqual(added.map((r) => r.created_seq), [2, 3, 4], "接着单条那条(1)往后,按传入顺序");
   assert.deepEqual(listRecords(root, k).map((r) => r.id), [first.id, ...added.map((r) => r.id)]);
   assert.deepEqual(insertRecords(root, k, []), []);
   assert.equal(listRecords(root, k).length, 4);

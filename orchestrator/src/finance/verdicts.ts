@@ -15,7 +15,7 @@
  */
 import type { JobContext, JobResult, NotifyMessage } from "../notify.ts";
 import { localClock } from "../notify.ts";
-import type { LedgerRecord } from "../ledger.ts";
+import { seqOf, type LedgerRecord } from "../ledger.ts";
 import { fetchEndpoint, ledgerList, ledgerSnapshot, type ServiceContext } from "../service.ts";
 import { quoteNames } from "./events.ts";
 import { heldFromLedger } from "./holdings.ts";
@@ -131,7 +131,7 @@ export function sinceDay(r: LedgerRecord, due: string): string {
 export function dueCriteria(criteria: LedgerRecord[], today: string): LedgerRecord[] {
   return criteria
     .filter((r) => typeOf(r) && statusOf(r) === "pending" && isDay(r.due) && r.due <= today)
-    .sort((a, b) => str(a.due).localeCompare(str(b.due)) || str(a.created_at).localeCompare(str(b.created_at)));
+    .sort((a, b) => str(a.due).localeCompare(str(b.due)) || str(a.created_at).localeCompare(str(b.created_at)) || seqOf(a.created_seq) - seqOf(b.created_seq));
 }
 
 export function calibration(criteria: LedgerRecord[], today: string): CalibrationRow[] {
@@ -153,7 +153,7 @@ export function calibration(criteria: LedgerRecord[], today: string): Calibratio
 export function judgedList(criteria: LedgerRecord[], nameOf: (s: string) => string): JudgedItem[] {
   return criteria
     .filter((r) => typeOf(r) && statusOf(r) !== "pending")
-    .sort((a, b) => str(b.judged_at).localeCompare(str(a.judged_at)) || str(b.updated_at).localeCompare(str(a.updated_at)))
+    .sort((a, b) => str(b.judged_at).localeCompare(str(a.judged_at)) || str(b.updated_at).localeCompare(str(a.updated_at)) || seqOf(b.updated_seq) - seqOf(a.updated_seq))
     .slice(0, JUDGED_MAX)
     .map((r) => ({
       id: r.id, symbol: str(r.symbol) || null, name: str(r.symbol) ? nameOf(str(r.symbol)) : "", type: typeOf(r)!,

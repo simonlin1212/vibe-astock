@@ -75,7 +75,9 @@ export async function hydrateNotes(): Promise<void> {
   const led = await backend.ledger();
   if (mine !== seq) return;
   enumLabels = led.labels.enums ?? {};
-  cache = (led.records.note ?? []).map(toNote).sort((a, b) => b.ts - a.ts);
+  // 新的在前;同一时刻存的(整批导入)按录入序号,后录的在前
+  const seqOf = (r: LedgerRecord) => (typeof r.created_seq === "number" ? r.created_seq : 0);
+  cache = (led.records.note ?? []).map((r) => ({ n: toNote(r), s: seqOf(r) })).sort((a, b) => b.n.ts - a.n.ts || b.s - a.s).map((x) => x.n);
 }
 
 /** ⚠️ 返回**副本**:直接交出内部数组的话,调用方一个 `sort()` 就改了缓存而没写台账 */

@@ -102,6 +102,18 @@ def _num(v: Any) -> Optional[float]:
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
 
 
+def _seq(v: Any) -> int:
+    """台账的录入序号：正整数才认，没有（老记录）或不合法当 0（与编排器 ``seqOf`` 相同）。
+
+    JSON 里写成 ``1.0``、``2e0`` 的，编排器读出来就是整数，这里也认；布尔值不认。
+    """
+    if isinstance(v, bool):
+        return 0
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    return v if isinstance(v, int) and 0 < v <= 2**53 - 1 else 0
+
+
 def _real_day(s: str) -> bool:
     if not _DAY.fullmatch(s):
         return False
@@ -116,6 +128,7 @@ def trade_of(r: Dict[str, Any]) -> Dict[str, Any]:
         "id": _str(r.get("id")), "symbol": _str(r.get("symbol")), "name": _str(r.get("name")), "type": _str(r.get("type")),
         "date": _str(r.get("date")), "shares": _num(r.get("shares")), "price": _num(r.get("price")), "fee": _num(r.get("fee")),
         "amount": _num(r.get("amount")), "ratio": _num(r.get("ratio")), "created_at": _str(r.get("created_at")),
+        "created_seq": _seq(r.get("created_seq")),
     }
 
 
@@ -152,9 +165,9 @@ def trade_problem(t: Dict[str, Any]) -> Optional[str]:
     return None
 
 
-def replay_key(t: Dict[str, Any]) -> Tuple[str, int, str, str]:
-    """重放顺序：日期 → 同日先送转 → 录入顺序 → id（与编排器 ``replayOrder`` 相同）。"""
-    return (t["date"], 0 if t["type"] == "split" else 1, t["created_at"], t["id"])
+def replay_key(t: Dict[str, Any]) -> Tuple[str, int, str, int, str]:
+    """重放顺序：日期 → 同日先送转 → 录入顺序（时间，同一时刻看序号）→ id（与编排器 ``replayOrder`` 相同）。"""
+    return (t["date"], 0 if t["type"] == "split" else 1, t["created_at"], t["created_seq"], t["id"])
 
 
 def replay(trades: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[Dict[str, str]], Dict[str, float]]:

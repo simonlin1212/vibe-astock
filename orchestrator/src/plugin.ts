@@ -595,7 +595,7 @@ export interface PageContextDef {
   readonly modes?: readonly string[];
 }
 
-/** 台账里一个记录种类的定义(字段部分;`id`/`kind`/`created_at`/`updated_at` 由 Core 拥有) */
+/** 台账里一个记录种类的定义(字段部分;`id`/`kind`/`created_at`/`updated_at`/`created_seq`/`updated_seq` 由 Core 拥有) */
 export interface LedgerKindDef {
   /** 显示名(界面用);Core 不解释它 */
   readonly label: string;
@@ -616,8 +616,11 @@ export interface LedgerKindDef {
   readonly managedWrites?: boolean;
 }
 
-/** Core 拥有的信封键 —— 垂类字段不许与它们重名(注册期校验) */
-export const LEDGER_ENVELOPE_KEYS = ["id", "kind", "created_at", "updated_at"] as const;
+/**
+ * Core 拥有的信封键 —— 垂类字段不许与它们重名(注册期校验),写入时从调用方给的字段里剥掉。
+ * 后两个是录入、修改的序号(见 ledger.ts「序号」):v2.2.0 及以前写的记录没有,读的时候不强求。
+ */
+export const LEDGER_ENVELOPE_KEYS = ["id", "kind", "created_at", "updated_at", "created_seq", "updated_seq"] as const;
 
 // ---------- 形状:交给 ajv ----------
 

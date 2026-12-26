@@ -18,7 +18,7 @@
  * 🔴 成交只在 `trade` 里:改数量、价格、删成交去「我的股票」,这里不另存一份。
  */
 import { localClock } from "../../notify.ts";
-import type { LedgerIssue, LedgerRecord } from "../../ledger.ts";
+import { ENVELOPE_KEYS, seqOf, type LedgerIssue, type LedgerRecord } from "../../ledger.ts";
 import { ServiceError, ledgerCheck, ledgerInsertMany, ledgerRemove, ledgerSnapshot, ledgerUpsert, type ServiceContext } from "../../service.ts";
 import { SCHEDULE_TZ } from "../schedule.ts";
 import { replayTrades, tradeOf, tradeProblem, type Trade } from "../holdings.ts";
@@ -55,7 +55,8 @@ export interface JournalSettings {
 }
 
 const newest = (rs: readonly LedgerRecord[]) =>
-  [...rs].sort((a, b) => (a.updated_at !== b.updated_at ? (a.updated_at < b.updated_at ? 1 : -1) : a.id < b.id ? 1 : -1))[0] ?? null;
+  [...rs].sort((a, b) => (a.updated_at !== b.updated_at ? (a.updated_at < b.updated_at ? 1 : -1)
+    : seqOf(a.updated_seq) !== seqOf(b.updated_seq) ? seqOf(b.updated_seq) - seqOf(a.updated_seq) : a.id < b.id ? 1 : -1))[0] ?? null;
 
 export function settingsOf(recs: readonly LedgerRecord[], issues: readonly LedgerIssue[]): JournalSettings {
   const rec = newest(recs);
@@ -65,7 +66,7 @@ export function settingsOf(recs: readonly LedgerRecord[], issues: readonly Ledge
     defaults: { fees: { ...DEFAULT_FEES }, rules: { ...DEFAULT_RULES } },
   };
   if (!rec) return { ...base, fees: { ...DEFAULT_FEES }, fees_default: true, rules: { ...DEFAULT_RULES }, rules_default: true, equity_base: null, problem: null, raw: null };
-  const raw: Record<string, unknown> = Object.fromEntries(Object.entries(rec).filter(([k]) => !["id", "kind", "created_at", "updated_at"].includes(k)));
+  const raw: Record<string, unknown> = Object.fromEntries(Object.entries(rec).filter(([k]) => !(ENVELOPE_KEYS as readonly string[]).includes(k)));
   const bad = issues.find((i) => i.id === rec.id);
   const rulesSaved = RULE_KEYS.filter((k) => raw[k] !== undefined);
   const rules = { ...DEFAULT_RULES, ...Object.fromEntries(rulesSaved.map((k) => [k, raw[k] as number])) } as Rules;
@@ -109,8 +110,11 @@ export function loadJournalData(ctx: ServiceContext): JournalData {
 
 function cardsOf(recs: readonly LedgerRecord[], issues: readonly LedgerIssue[]): { cards: ModeCard[]; invalid_cards: number } {
   const bad = new Set(issues.map((i) => i.id));
-  const ok = recs.filter((r) => !bad.has(r.id)).map(cardOf)
-    .sort((a, b) => (a.created_at !== b.created_at ? (a.created_at < b.created_at ? -1 : 1) : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  // 按记录排(录入时间,同一时刻看序号,再看 id),再转成卡片:序号在记录上,卡片里不带
+  const ok = recs.filter((r) => !bad.has(r.id))
+    .sort((a, b) => (a.created_at !== b.created_at ? (a.created_at < b.created_at ? -1 : 1)
+      : seqOf(a.created_seq) !== seqOf(b.created_seq) ? seqOf(a.created_seq) - seqOf(b.created_seq) : a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map(cardOf);
   return { cards: ok, invalid_cards: recs.length - ok.length };
 }
 

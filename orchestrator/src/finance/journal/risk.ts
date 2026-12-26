@@ -16,7 +16,7 @@
  */
 import { RULE_LABELS, type Rules } from "./defs.ts";
 import { mean, pyRound, sum } from "./num.ts";
-import type { JournalRow } from "./rows.ts";
+import { seqOrder, type JournalRow } from "./rows.ts";
 
 /** 和 Python f"{x:.{n}f}" 同样的写法(恰好一半取偶),用在说明文字里 */
 export const pyFixed = (x: number, n: number) => pyRound(x, n).toFixed(n);
@@ -24,7 +24,7 @@ const money0 = (x: number) => Math.round(pyRound(x, 0)).toLocaleString("en-US");
 
 /** VA 的列表顺序:入场日新的在前,同一天后录的在前。各项计算按这个顺序遍历(浮点累加顺序要和 VA 一样) */
 export function vaOrder(rows: readonly JournalRow[]): JournalRow[] {
-  return [...rows].sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : a.created_at !== b.created_at ? (a.created_at < b.created_at ? 1 : -1) : 0));
+  return [...rows].sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : a.created_at !== b.created_at ? (a.created_at < b.created_at ? 1 : -1) : seqOrder(b, a)));
 }
 
 const exitDay = (r: JournalRow) => r.episode?.last_sell ?? r.date;
@@ -36,7 +36,7 @@ function closedByExit(rows: readonly JournalRow[]): JournalRow[] {
       const da = exitDay(a.r), db = exitDay(b.r);
       if (da !== db) return da < db ? -1 : 1;
       if (a.r.created_at !== b.r.created_at) return a.r.created_at < b.r.created_at ? -1 : 1;
-      return a.i - b.i;
+      return seqOrder(a.r, b.r) || a.i - b.i;
     })
     .map((x) => x.r);
 }
@@ -237,7 +237,7 @@ export function violations(rows: readonly JournalRow[], rules: Rules, rulesDefau
 
   // 连亏到自己的阈值之后还继续做的那些笔:只陈述历史,不下「该停手」的结论
   const scored = rows.map((r, i) => ({ r, i })).filter((x) => x.r.pnl_pct !== null)
-    .sort((a, b) => (a.r.date !== b.r.date ? (a.r.date < b.r.date ? -1 : 1) : a.r.created_at !== b.r.created_at ? (a.r.created_at < b.r.created_at ? -1 : 1) : a.i - b.i))
+    .sort((a, b) => (a.r.date !== b.r.date ? (a.r.date < b.r.date ? -1 : 1) : a.r.created_at !== b.r.created_at ? (a.r.created_at < b.r.created_at ? -1 : 1) : seqOrder(a.r, b.r) || a.i - b.i))
     .map((x) => x.r.pnl_pct!);
   const limit = Math.trunc(rules.pause_after_losses);
   const after: number[] = [];

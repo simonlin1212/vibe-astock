@@ -255,12 +255,12 @@ test("明日验证:最后一版复盘的条件 + 自己写的(同一读数以自
   const ei = itemsByDate([edited]).byDate.get("2026-09-07")![0]!;
   assert.equal(ei.written_at, undefined);
   assert.equal(ei.updated_at, edited.updated_at);
-  // 不是导入来的,带了 written_at 也不认;写下时间比录入还晚的也不认
-  const own = { ...edited, migrated_from: undefined, updated_at: edited.created_at };
+  // 不是导入来的,带了 written_at 也不认;写下时间比录入还晚的也不认(下面几条把修改序号调回录入序号,当作没改过)
+  const own = { ...edited, migrated_from: undefined, updated_at: edited.created_at, updated_seq: edited.created_seq };
   assert.equal(itemsByDate([own as LedgerRecord]).byDate.get("2026-09-07")![0]!.written_at, undefined);
-  const future = { ...edited, updated_at: edited.created_at, written_at: "2099-01-01T00:00:00.000+08:00" };
+  const future = { ...edited, updated_at: edited.created_at, updated_seq: edited.created_seq, written_at: "2099-01-01T00:00:00.000+08:00" };
   assert.equal(itemsByDate([future as LedgerRecord]).byDate.get("2026-09-07")![0]!.written_at, undefined);
-  const orig = { ...edited, updated_at: edited.created_at };
+  const orig = { ...edited, updated_at: edited.created_at, updated_seq: edited.created_seq };
   assert.equal(itemsByDate([orig as LedgerRecord]).byDate.get("2026-09-07")![0]!.written_at, "2026-09-08T21:50:00.000+08:00");
 }));
 

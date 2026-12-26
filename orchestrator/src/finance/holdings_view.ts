@@ -161,7 +161,7 @@ export async function holdingsPerf(ctx: ServiceContext, _query: Record<string, s
   const snap = ledgerSnapshot(ctx);
   const bad = new Set((snap.issues.trade ?? []).map((i) => i.id));
   const trades = (snap.records.trade ?? []).filter((r) => !bad.has(r.id)).map(tradeOf)
-    .map(({ id, symbol, name, type, date, shares, price, fee, amount, ratio, created_at }) => ({ id, symbol, name, type, date, shares, price, fee, amount, ratio, created_at }));
+    .map(({ id, symbol, name, type, date, shares, price, fee, amount, ratio, created_at, created_seq }) => ({ id, symbol, name, type, date, shares, price, fee, amount, ratio, created_at, created_seq }));
   return runTool(ctx, "perf", { trades, charts: true }, signal);
 }
 

@@ -81,6 +81,19 @@ def test_replay_matches_orchestrator_fixture():
     assert len(valid) + len(skipped) == len(fx["trades"])
 
 
+def test_seq_same_as_orchestrator():
+    """序号判法和编排器 seqOf 一致：JSON 里的 1.0 / 2e0 在 JS 里就是整数"""
+    assert [P._seq(v) for v in (1, 1.0, 2e0, 2**53 - 1, float(2**53 - 1))] == [1, 1, 2, 2**53 - 1, 2**53 - 1]
+    for bad in (None, 0, -1, 1.5, True, False, "3", 2**53, float("inf"), float("nan")):
+        assert P._seq(bad) == 0, bad
+    # 共享样例里同一时刻的那组买卖，序号写成浮点数，重放结果不变
+    fx = json.load(open(FIXTURE, encoding="utf-8"))
+    trades = [dict(t, created_seq=float(t["created_seq"])) if isinstance(t.get("created_seq"), int) else t for t in fx["trades"]]
+    _, skipped, held = P.replay([P.trade_of(t) for t in trades])
+    assert [{"id": s["id"], "why": s["why"]} for s in skipped] == fx["expected"]["skipped"]
+    assert held == pytest.approx(fx["expected"]["held"], abs=1e-9)
+
+
 # ---------------------------------------------------------------- 纯计算
 
 def test_xirr_basics():

@@ -12,7 +12,7 @@ let n = 0;
 function ep(f: Partial<Episode>): Episode {
   return {
     id: `e${(n += 1)}`, symbol: "600000", name: "", trade_ids: [], fills: [], from_opening: false, has_split: false, dividends: 0,
-    created_at: "", first_buy: "2025-01-01", last_sell: null, closed: false, buy_shares: 0, sell_shares: 0, open_shares: 0,
+    created_at: "", created_seq: 0, first_buy: "2025-01-01", last_sell: null, closed: false, buy_shares: 0, sell_shares: 0, open_shares: 0,
     avg_cost: 10, amount: 10000, avg_sell: null, gross_pnl: null, fees: null, fees_are_estimated: null, realized_pnl: null,
     realized_by_date: null, realized_pct: null, hold_days: null, settlement_warning: null, ...f,
   };
@@ -23,7 +23,7 @@ function row(f: Partial<JournalRow> & { ep?: Partial<Episode> | null }): Journal
   const episode = e === null ? null : ep({ symbol: rest.symbol ?? "600000", first_buy: rest.date ?? "2025-01-01", realized_pnl: rest.realized_pnl ?? null, hold_days: rest.hold_days ?? null, ...(e ?? {}) });
   return {
     key, kind: episode ? "episode" : "manual", symbol: "600000", name: "", date: "2025-01-01", created_at: `2026-01-01T00:00:${String(n % 60).padStart(2, "0")}.000Z`,
-    episode, tag_id: null, playbook: null, as_planned: null, planned_stop: null, planned_target: null, plan_late: false, note: "",
+    created_seq: 0, episode, tag_id: null, playbook: null, as_planned: null, planned_stop: null, planned_target: null, plan_late: false, note: "",
     pnl_pct: null, realized_pnl: null, hold_days: null, ...rest,
   };
 }
@@ -201,4 +201,25 @@ test("复查清单:基准全部来自自己(中位仓位、中位持有,样本�
   const flags = withEx.available ? withEx.items.find((it) => it.key === big.key)!.flags.map((f) => f.key) : [];
   assert.deepEqual(flags, ["over_loss_limit", "oversized", "deep_mae", "low_capture"]);
   assert.ok(withEx.available && withEx.excursion_skipped === 3 && /3 笔的行情还没缓存/.test(withEx.excursion_hint!));
+});
+
+test("同一时刻录入:一轮和补记的序号来自不同台账,不拿来比;同类之间才按序号排", () => {
+  const T = "2026-01-05T01:00:00.000Z";
+  const r = rules({ pause_after_losses: 1 });
+  const run = (manualSeq: number) => {
+    const loss = row({ key: "a-loss", date: "2025-03-03", created_at: T, created_seq: 3, pnl_pct: -2, realized_pnl: -20, ep: { last_sell: "2025-03-04", closed: true } });
+    const tag = row({ key: "b-tag", date: "2025-03-03", created_at: T, created_seq: manualSeq, pnl_pct: 1, ep: null });
+    const rows = vaOrder([loss, tag]);
+    const v = violations(rows, r, false, 10000);
+    assert.equal(v.available, true);
+    return { order: rows.map((x) => x.key), after: v.available ? v.after_loss_streak.trades : -1 };
+  };
+  assert.deepEqual(run(1), run(5), "补记的序号是标注台账的号,和成交台账的号比大小没有意义");
+  // 同类(都是一轮):后录的在前,连亏统计按录入先后
+  const first = row({ key: "z1", date: "2025-03-10", created_at: T, created_seq: 1, pnl_pct: -1, ep: { last_sell: "2025-03-11", closed: true } });
+  const second = row({ key: "a2", date: "2025-03-10", created_at: T, created_seq: 2, pnl_pct: 5, ep: { last_sell: "2025-03-11", closed: true } });
+  const both = vaOrder([first, second]);
+  assert.deepEqual(both.map((x) => x.key), ["a2", "z1"]);
+  const v = violations(both, r, false, 10000);
+  assert.equal(v.available && v.after_loss_streak.trades, 1, "先录的亏了一笔,后录的那笔算在连亏之后");
 });

@@ -14,7 +14,7 @@
  * AI 从复盘里提炼的条件随五段式复盘一起移植。
  * run 只读;写条件走 act(整晚一起替换,没变的条目不重写,免得改理由也被当成事后改)。
  */
-import type { LedgerRecord } from "../../ledger.ts";
+import { editedSinceCreated, seqOf, type LedgerRecord } from "../../ledger.ts";
 import { localClock } from "../../notify.ts";
 import { ServiceError, fetchEndpoint, ledgerCheck, ledgerList, ledgerReplace, type ServiceContext } from "../../service.ts";
 import { klineBars } from "../abnormal.ts";
@@ -242,19 +242,20 @@ export function metricValues(row: Pick<DayRow, "values" | "status"> | undefined,
 }
 
 /**
- * 旧版导入的条件当初写下的时间:只认带 `va:` 来源、导入后没改过(updated_at = created_at)、而且早于导入时刻的。
+ * 旧版导入的条件当初写下的时间:只认带 `va:` 来源、导入后没改过(看序号,见 ledger.ts editedSinceCreated)、而且早于导入时刻的。
  * 导入后改过的按改的时间算(和自己写的一样);写下时间读不出来的也按导入时刻(= 事后)。
  */
 function originalTime(r: LedgerRecord): { written_at?: string } {
   const w = typeof r.written_at === "string" ? r.written_at : "";
   const at = Date.parse(w);
-  return typeof r.migrated_from === "string" && r.migrated_from.startsWith("va:") && r.updated_at === r.created_at
+  return typeof r.migrated_from === "string" && r.migrated_from.startsWith("va:") && !editedSinceCreated(r)
     && Number.isFinite(at) && at <= Date.parse(r.created_at) ? { written_at: w } : {};
 }
 
 /** 台账记录 → 条件,按日期分组。不合规的跳过并说明;同一晚同一个读数重复时留最后改的那条 */
 export function itemsByDate(records: LedgerRecord[]): { byDate: Map<string, Item[]>; skipped: number } {
   const latest = new Map<string, Item>();
+  const latestSeq = new Map<string, number>();
   let skipped = 0;
   for (const r of records) {
     const date = typeof r.date === "string" ? r.date : "";
@@ -264,7 +265,12 @@ export function itemsByDate(records: LedgerRecord[]): { byDate: Map<string, Item
     const k = `${date}|${metric}`;
     const prev = latest.get(k);
     if (prev) skipped++;
-    if (!prev || it.updated_at >= prev.updated_at) latest.set(k, it);
+    // 留最后改的:修改时间相同(同一批存的)再看序号;全都一样留后面那条
+    const seq = seqOf(r.updated_seq);
+    if (!prev || it.updated_at > prev.updated_at || (it.updated_at === prev.updated_at && seq >= latestSeq.get(k)!)) {
+      latest.set(k, it);
+      latestSeq.set(k, seq);
+    }
   }
   const byDate = new Map<string, Item[]>();
   for (const it of latest.values()) byDate.set(it.date, [...(byDate.get(it.date) ?? []), it]);

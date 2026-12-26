@@ -8,7 +8,7 @@
  *
  * 纯函数。
  */
-import type { LedgerRecord } from "../../ledger.ts";
+import { seqOf, type LedgerRecord } from "../../ledger.ts";
 import { PLAYBOOKS } from "./defs.ts";
 import { isJournalSymbol, type Episode } from "./episodes.ts";
 import { realDay } from "./num.ts";
@@ -19,10 +19,17 @@ export interface Tag {
   planned_stop: number | null; planned_target: number | null; pnl_pct: number | null;
   note: string; planned_at: string; migrated_from: string;
   created_at: string; updated_at: string;
+  /** 录入、最后修改的序号(时间相同时排先后用;老记录是 0) */
+  created_seq: number; updated_seq: number;
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+/** 同一时刻录入的两行谁先:同类(都是一轮 / 都是补记)才比序号;一轮和补记的号来自不同台账,比了没有意义,返回 0 交给后面的规则 */
+export function seqOrder(a: Pick<JournalRow, "kind" | "created_seq">, b: Pick<JournalRow, "kind" | "created_seq">): number {
+  return a.kind === b.kind ? a.created_seq - b.created_seq : 0;
+}
 
 export function tagOf(r: LedgerRecord): Tag {
   const pb = str(r.playbook);
@@ -33,6 +40,7 @@ export function tagOf(r: LedgerRecord): Tag {
     planned_stop: num(r.planned_stop), planned_target: num(r.planned_target), pnl_pct: num(r.pnl_pct),
     note: str(r.note), planned_at: str(r.planned_at), migrated_from: str(r.migrated_from),
     created_at: str(r.created_at), updated_at: str(r.updated_at),
+    created_seq: seqOf(r.created_seq), updated_seq: seqOf(r.updated_seq),
   };
 }
 
@@ -52,6 +60,9 @@ export interface JournalRow {
   date: string;
   /** 录入时间:一轮 = 开这一轮那笔流水的;补记 = 标注的。同日入场按它排先后(VA 同) */
   created_at: string;
+  /** 和 created_at 同一条记录的录入序号:录入时间相同时排先后(老记录是 0)。
+   *  一轮的号来自成交台账、补记的号来自标注台账,两个计数器各数各的,只能同类之间比(见 seqOrder) */
+  created_seq: number;
   episode: Episode | null;
   tag_id: string | null;
   playbook: string | null;
@@ -77,7 +88,8 @@ export interface RowsResult {
   conflicts: TagProblem[];
 }
 
-const newer = (a: Tag, b: Tag) => (a.updated_at !== b.updated_at ? a.updated_at > b.updated_at : a.id > b.id);
+const newer = (a: Tag, b: Tag) => (a.updated_at !== b.updated_at ? a.updated_at > b.updated_at
+  : a.updated_seq !== b.updated_seq ? a.updated_seq > b.updated_seq : a.id > b.id);
 
 /**
  * @param skippedTradeIds 不参与计算的流水 id → 原因(交易日志里列出的那些)
@@ -99,7 +111,7 @@ export function buildRows(
     if (!t.trade_id) {
       if (!realDay(t.date)) { orphans.push({ id: t.id, symbol: t.symbol, why: "没有成交明细的补记要写日期" }); continue; }
       manual.push({
-        key: t.id, kind: "manual", symbol: t.symbol, name: t.name, date: t.date, created_at: t.created_at, episode: null, tag_id: t.id,
+        key: t.id, kind: "manual", symbol: t.symbol, name: t.name, date: t.date, created_at: t.created_at, created_seq: t.created_seq, episode: null, tag_id: t.id,
         playbook: t.playbook, as_planned: t.as_planned, planned_stop: t.planned_stop, planned_target: t.planned_target,
         plan_late: false, note: t.note, pnl_pct: t.pnl_pct, realized_pnl: null, hold_days: null,
       });
@@ -126,7 +138,7 @@ export function buildRows(
     const t = winner.get(ep.id) ?? null;
     const planDay = t && (t.planned_stop !== null || t.planned_target !== null) ? cnDay(t.planned_at) : null;
     return {
-      key: ep.id, kind: "episode", symbol: ep.symbol, name: ep.name || t?.name || "", date: ep.first_buy, created_at: ep.created_at, episode: ep,
+      key: ep.id, kind: "episode", symbol: ep.symbol, name: ep.name || t?.name || "", date: ep.first_buy, created_at: ep.created_at, created_seq: ep.created_seq, episode: ep,
       tag_id: t?.id ?? null, playbook: t?.playbook ?? null, as_planned: t?.as_planned ?? null,
       planned_stop: t?.planned_stop ?? null, planned_target: t?.planned_target ?? null,
       // 没记标注时间(旧数据)不算事后:不知道就不指控
@@ -141,6 +153,6 @@ export function buildRows(
   // VA 的列表顺序:入场日新的在前,同一天后录的在前(风险计算按这个顺序累加,见 risk.ts vaOrder)
   rows.sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1)
     : a.created_at !== b.created_at ? (a.created_at < b.created_at ? 1 : -1)
-      : a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+      : seqOrder(b, a) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)));
   return { rows, orphans, conflicts };
 }

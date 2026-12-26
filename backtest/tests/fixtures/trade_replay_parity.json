@@ -1,5 +1,5 @@
 {
-  "说明": "交易流水重放的对照样例：编排器（orchestrator/src/finance/holdings.ts）和收益率工具（backtest/portfolio_perf.py）各自重放一遍，最后持有的股数和跳过的流水（含原因原文）必须一致。空仓时记的送转拆股照收、不改股数（b1、b3）；B 股先拒收（d9）。",
+  "说明": "交易流水重放的对照样例：编排器（orchestrator/src/finance/holdings.ts）和收益率工具（backtest/portfolio_perf.py）各自重放一遍，最后持有的股数和跳过的流水（含原因原文）必须一致。空仓时记的送转拆股照收、不改股数（b1、b3）；B 股先拒收（d9）。g1、g2 同一时刻录入（整批写入）：按录入序号先买 g2 后卖 g1，不按 id，所以不会卖超。",
   "trades": [
     {"id": "a1", "symbol": "600519", "type": "buy", "date": "2026-01-05", "shares": 100, "price": 10, "fee": 5, "created_at": "2026-01-05T01:00:00.000Z"},
     {"id": "a2", "symbol": "600519", "type": "buy", "date": "2026-01-06", "shares": 50, "price": 11, "created_at": "2026-01-06T01:00:00.000Z"},
@@ -28,10 +28,12 @@
     {"id": "d6", "symbol": "000001", "type": "dividend", "date": "2026-01-05", "amount": 0, "created_at": "2026-01-05T10:00:00.000Z"},
     {"id": "d7", "symbol": "MSFT", "type": "sell", "date": "2026-01-05", "shares": 2.5, "price": 400, "created_at": "2026-01-05T11:00:00.000Z"},
     {"id": "d8", "symbol": "000001", "type": "buy", "date": "2026-01-05", "shares": "100", "price": 10, "created_at": "2026-01-05T12:00:00.000Z"},
-    {"id": "d9", "symbol": "900901", "type": "buy", "date": "2026-01-07", "shares": 1000, "price": 0.5, "created_at": "2026-01-07T01:00:00.000Z"}
+    {"id": "d9", "symbol": "900901", "type": "buy", "date": "2026-01-07", "shares": 1000, "price": 0.5, "created_at": "2026-01-07T01:00:00.000Z"},
+    {"id": "g1", "symbol": "600036", "type": "sell", "date": "2026-01-08", "shares": 100, "price": 40, "created_at": "2026-01-08T12:00:00.000+08:00", "created_seq": 2},
+    {"id": "g2", "symbol": "600036", "type": "buy", "date": "2026-01-08", "shares": 300, "price": 39, "created_at": "2026-01-08T12:00:00.000+08:00", "created_seq": 1}
   ],
   "expected": {
-    "held": {"600519": 180, "601318": 33.33333333333333, "000002": 1.03125},
+    "held": {"600519": 180, "601318": 33.33333333333333, "000002": 1.03125, "600036": 200},
     "skipped": [
       {"id": "d2", "why": "类型「transfer」不认识"},
       {"id": "d3", "why": "费用不能是负数"},

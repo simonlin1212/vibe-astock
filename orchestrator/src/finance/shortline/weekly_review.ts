@@ -12,6 +12,7 @@
  * 同一周写的几版按周一归在一起;日复盘和周报合起来最多同时跑两份(见 review.ts 的 ensureCapacity)。
  */
 import crypto from "node:crypto";
+import { seqOf } from "../../ledger.ts";
 import { localClock } from "../../notify.ts";
 import { ServiceError, agentTurnFor, ledgerList, type ServiceContext } from "../../service.ts";
 import { SCHEDULE_TZ, pool } from "../schedule.ts";
@@ -317,7 +318,7 @@ export async function shortlineWeeklyReview(ctx: ServiceContext, query: Record<s
   if (!validDate(date)) throw new ServiceError("bad_query", "date 要写成 YYYY-MM-DD");
   const ws = weekStart(date);
   const records = ledgerList(ctx, LEDGER_KIND)[LEDGER_KIND] ?? [];
-  const versions = records.filter((r) => r.week_start === ws).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+  const versions = records.filter((r) => r.week_start === ws).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)) || seqOf(b.created_seq) - seqOf(a.created_seq))
     .flatMap((r): SavedWeekly[] => {
       const v = savedOf(r, LABEL, DESC);
       return v ? [{ ...v, week_start: ws, days: Array.isArray(r.days) ? (r.days as unknown[]).filter((x): x is string => typeof x === "string") : [] }] : [];

@@ -199,7 +199,7 @@ test("不参与计算的流水和持仓页同一个判断;港美股不进交易�
 const tag = (f: Partial<Tag>): Tag => ({
   id: `g${(n += 1)}`, symbol: "600519", name: "", trade_id: "", date: "", playbook: null, as_planned: null,
   planned_stop: null, planned_target: null, pnl_pct: null, note: "", planned_at: "", migrated_from: "",
-  created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-01-01T00:00:00.000Z", ...f,
+  created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-01-01T00:00:00.000Z", created_seq: 0, updated_seq: 0, ...f,
 });
 
 test("标注:挂到包含那笔流水的一轮;多条只认最后修改的;挂不上的列出原因;补记单独成行", () => {
@@ -245,7 +245,7 @@ test("标注:挂到包含那笔流水的一轮;多条只认最后修改的;挂�
 });
 
 const row = (f: Partial<JournalRow>): JournalRow => ({
-  key: `r${(n += 1)}`, kind: "episode", symbol: "600519", name: "", date: "2025-01-01", created_at: "", episode: null, tag_id: null,
+  key: `r${(n += 1)}`, kind: "episode", symbol: "600519", name: "", date: "2025-01-01", created_at: "", created_seq: 0, episode: null, tag_id: null,
   playbook: null, as_planned: null, planned_stop: null, planned_target: null, plan_late: false, note: "",
   pnl_pct: null, realized_pnl: null, hold_days: null, ...f,
 });

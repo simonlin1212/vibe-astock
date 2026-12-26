@@ -33,17 +33,58 @@ function newAjv(): InstanceType<typeof AjvCtor> {
   return applyCoreFormats(new AjvCtor({ allErrors: true, strict: false }));
 }
 
-/** Core 拥有的信封字段;其余字段由垂类声明。**这四个键垂类不许重名**(注册期校验) */
+/** Core 拥有的信封字段;其余字段由垂类声明。**这几个键垂类不许重名**(注册期校验) */
 export interface LedgerRecord {
   id: string;
   kind: string;
   created_at: string;
   updated_at: string;
+  /** 新增时取的序号,之后不变。v2.2.0 及以前写的记录没有 */
+  created_seq?: number;
+  /** 最后一次写(新增或修改)取的序号。老记录没有;老记录升级后改过一次就有了 */
+  updated_seq?: number;
   [field: string]: unknown;
 }
 
 /** 与契约同一份定义,别在这里再写一遍(两处各写一份 = 迟早漂移) */
 export const ENVELOPE_KEYS = LEDGER_ENVELOPE_KEYS;
+/** 每条记录都必须有、而且是非空字符串的信封字段(序号是后来加的,老记录没有,不在这里) */
+const STAMP_KEYS = ["id", "kind", "created_at", "updated_at"] as const;
+const SEQ_KEYS = ["created_seq", "updated_seq"] as const;
+
+/* ---------------- 序号 ----------------
+ *
+ * 🔴 录入、修改时间**照实记**保存那一刻,不为了排先后去挪时间(PR #26 讨论):
+ *    往后挪 1 毫秒,截止前一刻存的记录会被推过截止时刻;同一毫秒里改、或时钟恰好回拨到录入那一毫秒再改,修改时间等于录入时间,
+ *    「新增之后没改过」就认错;一批上千条挪出 1 秒以外,紧接着写的一条反而更早。
+ *    (业务上的具体例子见垂类的回归测试 test/ledger_seq.test.ts)
+ * ⇒ 先后和「新增之后改没改过」看序号:同一份台账(一个种类一个文件)一个计数器,
+ *    每写一条(新增或修改)取下一个号,接着现存记录里最大的号往后数。
+ *    created_seq 是新增时的号、之后不变;updated_seq 是最后一次写的号。
+ * ⚠️ 按录入先后排的地方:**先比时间,同一时刻再比序号**(用下面的 seqOf,老记录当 0)。
+ *    时间照实记,不同时刻的先后就是时间的先后;序号只管同一时刻(整批写入全是同一时刻)。
+ */
+
+/** 记录上的序号;没有(老记录)当 0 */
+export function seqOf(v: unknown): number {
+  return typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : 0;
+}
+
+/** 下一个号:现存记录里最大的号 + 1。删掉号最大的那条后号会被重用,但不会和还在的记录撞 */
+function nextSeq(records: readonly LedgerRecord[]): number {
+  let max = 0;
+  for (const r of records) max = Math.max(max, seqOf(r.created_seq), seqOf(r.updated_seq));
+  return max + 1;
+}
+
+/**
+ * 新增之后改过没有(垂类据此判断导入的记录是否还保持导入时的原样)。
+ * 有序号看序号:同一毫秒里改、时钟回拨后改,都认得出;两个序号都没有的老记录只能照旧看两个时间相不相等。
+ */
+export function editedSinceCreated(r: Pick<LedgerRecord, "created_at" | "updated_at" | "created_seq" | "updated_seq">): boolean {
+  if (r.created_seq === undefined && r.updated_seq === undefined) return r.updated_at !== r.created_at;
+  return seqOf(r.updated_seq) !== seqOf(r.created_seq);
+}
 
 interface LedgerFile {
   schema_version: number;
@@ -299,8 +340,15 @@ function loadFile(file: string, kind: string): LedgerFile {
   for (const [i, r] of raw.records.entries()) {
     if (!r || typeof r !== "object" || Array.isArray(r)) bad(`第 ${i + 1} 条不是对象`);
     const rec = r as Record<string, unknown>;
-    for (const k of ENVELOPE_KEYS) {
+    for (const k of STAMP_KEYS) {
       if (typeof rec[k] !== "string" || !rec[k]) bad(`第 ${i + 1} 条缺少或非法的 ${k}`);
+    }
+    // 序号可以没有(老记录),有就得是正整数,而且录入的号不能比最后一次写的还大
+    for (const k of SEQ_KEYS) {
+      if (rec[k] !== undefined && !seqOf(rec[k])) bad(`第 ${i + 1} 条的 ${k} 不是正整数`);
+    }
+    if (rec.created_seq !== undefined && rec.updated_seq !== undefined && seqOf(rec.created_seq) > seqOf(rec.updated_seq)) {
+      bad(`第 ${i + 1} 条的 created_seq 比 updated_seq 大`);
     }
     if (rec.kind !== kind) bad(`第 ${i + 1} 条的 kind 是 ${JSON.stringify(rec.kind)},与文件不符`);
     if (seen.has(rec.id as string)) bad(`id 重复:${String(rec.id)}`);
@@ -341,6 +389,11 @@ function saveVerified(file: string, kind: string, data: LedgerFile, expect: (rs:
       `写入后回读没找到这次的改动(${path.basename(file)})。多半是另一个进程同时在写同一份台账;请确认没有第二个实例在跑,然后重试。`,
     );
   }
+}
+
+/** 修改时留下原来的录入序号;老记录没有就不加 */
+function keepCreatedSeq(prev: LedgerRecord): { created_seq?: number } {
+  return prev.created_seq === undefined ? {} : { created_seq: prev.created_seq };
 }
 
 /**
@@ -401,12 +454,14 @@ export function upsertRecord(dataRoot: string, kind: string, input: Record<strin
   return withLock(file, () => {
     const data = loadFile(file, kind);
     const now = nowIso();
+    const seq = nextSeq(data.records);
     if (id !== undefined) {
       if (typeof id !== "string" || !id) throw new LedgerError("bad_id", "id 必须是非空字符串");
       const i = data.records.findIndex((r) => r.id === id);
       if (i < 0) throw new LedgerError("not_found", `台账里没有这条记录:${id}`);
       const prev = data.records[i]!;
-      const next: LedgerRecord = { ...rest, id, kind, created_at: prev.created_at, updated_at: now };
+      // 老记录没有录入序号:不补 —— 它比所有带序号的都早录,补一个号反而说不清是哪一刻的
+      const next: LedgerRecord = { ...rest, id, kind, created_at: prev.created_at, ...keepCreatedSeq(prev), updated_at: now, updated_seq: seq };
       data.records[i] = next;
       // 🔴 比**整条内容**,不只比 id 与时间戳:并发覆盖可以保留同一个 id、
       //    同一毫秒里 `updated_at` 还会一模一样 ⇒ 只比标识的话,字段已经是别人的版本也照样报成功。
@@ -417,7 +472,7 @@ export function upsertRecord(dataRoot: string, kind: string, input: Record<strin
     // 便宜的兜底:UUID 撞的概率可以忽略,但"忽略"和"检查过"在数据丢失面前不是一回事
     for (let i = 0; data.records.some((r) => r.id === fresh) && i < 5; i++) fresh = newId(kind);
     if (data.records.some((r) => r.id === fresh)) throw new LedgerError("id_collision", "生成 id 连续撞车,请重试");
-    const next: LedgerRecord = { ...rest, id: fresh, kind, created_at: now, updated_at: now };
+    const next: LedgerRecord = { ...rest, id: fresh, kind, created_at: now, created_seq: seq, updated_at: now, updated_seq: seq };
     data.records.push(next);
     saveVerified(file, kind, data, (rs) => sameRecord(rs.find((r) => r.id === fresh), next));
     return next;
@@ -436,8 +491,8 @@ export function checkRecord(kind: string, input: Record<string, unknown>): strin
  * 一次新增多条(批量导入用)。**要么全写进去,要么一条都不写**:先逐条校验,有一条不合契约就整批拒,报出第几条、为什么。
  *
  * 🔴 只新增:带 id 的整批拒 —— 批量覆盖已有记录太容易误伤,改已有记录走 `upsertRecord` 一条条来。
- * 🔴 同一批的 `created_at` 按传入顺序逐条加 1 毫秒:按录入先后排序的地方(同一天的几条谁先谁后)要能从记录本身还原,
- *    全写成同一个时刻的话,先后就只剩随机 id 决定了。
+ * 🔴 同一批的录入时间照实记,是同一个时刻;先后按传入顺序取序号(见上面「序号」):
+ *    按录入先后排序的地方(同一天的几条谁先谁后)要能从记录本身还原,不能只剩随机 id 决定。
  */
 export function insertRecords(dataRoot: string, kind: string, inputs: readonly Record<string, unknown>[]): LedgerRecord[] {
   const file = fileOf(dataRoot, kind);
@@ -453,16 +508,17 @@ export function insertRecords(dataRoot: string, kind: string, inputs: readonly R
   if (!rests.length) return [];
   return withLock(file, () => {
     const data = loadFile(file, kind);
-    const base = Date.now();
+    // 🔴 与 upsertRecord 同一种时间写法(nowIso,+08:00):录入先后按字符串比,混用 `Z` 写法会把同一天的先后排反
+    const at = nowIso();
+    let seq = nextSeq(data.records);
     const taken = new Set(data.records.map((r) => r.id));
-    const added = rests.map((rest, i) => {
+    const added = rests.map((rest) => {
       let fresh = newId(kind);
       for (let n = 0; taken.has(fresh) && n < 5; n++) fresh = newId(kind);
       if (taken.has(fresh)) throw new LedgerError("id_collision", "生成 id 连续撞车,请重试");
       taken.add(fresh);
-      // 🔴 与 upsertRecord 同一种时间写法(nowIso,+08:00):录入先后按字符串比,混用 `Z` 写法会把同一天的先后排反
-      const at = nowIso(new Date(base + i));
-      return { ...rest, id: fresh, kind, created_at: at, updated_at: at } as LedgerRecord;
+      const n = seq++;
+      return { ...rest, id: fresh, kind, created_at: at, created_seq: n, updated_at: at, updated_seq: n } as LedgerRecord;
     });
     data.records.push(...added);
     saveVerified(file, kind, data, (rs) => added.every((a) => sameRecord(rs.find((r) => r.id === a.id), a)));
@@ -480,7 +536,8 @@ function bodyKey(r: Record<string, unknown>): string {
 
 /**
  * 整组替换:把满足 `match` 的那一组记录换成 `inputs`,**只落一次盘**。
- * 带 id 的 = 改组里那条(正文没变就原样留下,updated_at 不动);不带 id 的 = 新增;组里没被提到的 = 删掉。
+ * 带 id 的 = 改组里那条(正文没变就原样留下,updated_at、序号都不动);不带 id 的 = 新增;组里没被提到的 = 删掉。
+ * 这一批写的都是同一个时刻(照实记),序号按传入顺序取。
  *
  * 🔴 为什么要有它:逐条删、逐条加时,删完、加之前进程退出或磁盘写失败,这一组就永久残缺(旧的没了、新的没进去)。
  *    这里先整批校验,再在同一把锁里算出新文件、只写一次 —— 要么全换,要么原样不动。
@@ -509,15 +566,15 @@ export function replaceRecords(
     const data = loadFile(file, kind);
     const group = new Map(data.records.filter(match).map((r) => [r.id, r]));
     const taken = new Set(data.records.map((r) => r.id));
-    const base = Date.now();
+    const at = nowIso();
+    let seq = nextSeq(data.records);
     const saved: LedgerRecord[] = [];
-    const next = items.map(({ id, rest }, i) => {
-      const at = nowIso(new Date(base + i));
+    const next = items.map(({ id, rest }) => {
       if (id !== undefined) {
         const prev = group.get(id);
         if (!prev) throw new LedgerError("not_found", `这一组里没有这条记录:${id}`);
         if (bodyKey(prev) === bodyKey(rest)) return prev;
-        const r = { ...rest, id, kind, created_at: prev.created_at, updated_at: at } as LedgerRecord;
+        const r = { ...rest, id, kind, created_at: prev.created_at, ...keepCreatedSeq(prev), updated_at: at, updated_seq: seq++ } as LedgerRecord;
         saved.push(r);
         return r;
       }
@@ -525,7 +582,8 @@ export function replaceRecords(
       for (let n = 0; taken.has(fresh) && n < 5; n++) fresh = newId(kind);
       if (taken.has(fresh)) throw new LedgerError("id_collision", "生成 id 连续撞车,请重试");
       taken.add(fresh);
-      const r = { ...rest, id: fresh, kind, created_at: at, updated_at: at } as LedgerRecord;
+      const n = seq++;
+      const r = { ...rest, id: fresh, kind, created_at: at, created_seq: n, updated_at: at, updated_seq: n } as LedgerRecord;
       saved.push(r);
       return r;
     });

@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
-  <a href="CHANGELOG.md"><img alt="Source v2.2.0" src="https://img.shields.io/badge/source-v2.2.0-F35D2B"></a>
+  <a href="CHANGELOG.md"><img alt="Source v2.2.1" src="https://img.shields.io/badge/source-v2.2.1-F35D2B"></a>
   <img alt="China A-shares, short-term" src="https://img.shields.io/badge/market-China%20A--shares-c92a2a">
   <img alt="230 data endpoints" src="https://img.shields.io/badge/data-230%20endpoints-2f9e44">
   <img alt="AI: Claude Code, Codex, WorkBuddy, or a model API" src="https://img.shields.io/badge/AI-Claude%20Code%20%7C%20Codex%20%7C%20WorkBuddy%20%7C%20API-black">
@@ -680,13 +680,13 @@ npm run build --prefix desktop
 .venv/bin/python -m pytest .agents/skills/data-access/scripts/tests -q
 ```
 
-Latest local acceptance checks (October 18, 2026, before the v2.1.2 release, on macOS):
+Latest local acceptance checks (December 26, 2026, before the v2.2.1 release, on macOS):
 
-- orchestrator: all backend tests on Node 26, **1,443 tests: 1,433 passed, 8 Windows-specific tests skipped**; two timing-sensitive tests timed out while the machine was under heavy load, and their files passed in full when rerun on their own; type check passed.
-- desktop: **406/406**, type check and production build passed (the build only prints Vite's bundle-size notice); Python (calculation library 311, backtesting 583, data scripts 783): **1,677/1,677**; mypy passed on 115 files.
-- One independent read-only audit before release (Codex 6.1 Sol) found five issues, four of which were fixed; the fix patch then got its own review (Codex 6.1 Sol), which found three, two of which were fixed (the two left unfixed and the reasons are in the CHANGELOG). The Windows CI runner then showed that private files were not fully locked down; after that fix, one more review (Codex 6.1 Sol) found one issue, which was fixed. All of that was for v2.1.1; the two fixes in v2.1.2 (deny rules and file owner) were found by an audit (Codex 6.1 Sol) while the fixes were being ported back to Vibe Research, and a review of the fix patch found no new serious or moderate issues. Key fixes have a reverse check (undo the fix and the test must fail).
-- v2.1.1 and v2.1.2 both fix Windows problems, but no Windows hardware was available: the Windows-specific tests run only on GitHub's Windows runner (which runs as administrator), and the "fails when not run as administrator" fix relies on the PR author's report from real hardware; v2.1.2's removal of deny rules and resetting of the file owner were not tested without administrator rights.
-- In the previous release (v2.0.0), AI review and AI weekly review were run for real with a Claude Code subscription (written on October 10, 2026 for October 9: 4 review versions, 3 weekly versions; this release does not change them and they were not rerun), and the app's number checks and evidence-ID checks took effect; Import from the old version was tested on a copy of real old data (the original was not touched).
+- orchestrator: all backend tests on Node 26, **1,477 tests: 1,467 passed, 8 Windows-specific tests skipped**; two timing-sensitive tests failed while the machine was under heavy load, and both files passed when rerun individually (6/6 and 18/18); type check passed.
+- desktop: **411/411**, type check and production build passed (the build only prints Vite's bundle-size notice); Python (calculation library 311, backtesting 653, data scripts 902): **1,866/1,866**; mypy passed on 119 files.
+- This release changes how the ledger records times and order (see the CHANGELOG): all eight ledger regression tests and both checks against the replay fixture shared by holdings and returns fail on v2.2.0 code and pass after the change, and a ledger written by v2.2.0 code reads back with the same holdings and skipped transactions after the upgrade. One independent read-only review before release (Codex 6.2 Sol) found three issues (one each of P1, P2, P3), all fixed; a follow-up review confirmed all three fixes and found no new P1 issues in normal use.
+- No Windows hardware was available: the Windows fixes in v2.1.1 and v2.1.2 were checked only on GitHub's Windows runner (which runs as administrator), and the "fails when not run as administrator" fix relies on the PR author's report from real hardware; v2.1.2's removal of deny rules and resetting of the file owner were not tested without administrator rights.
+- In v2.0.0, AI review and AI weekly review were run for real with a Claude Code subscription (written on October 10, 2026 for October 9: 4 review versions, 3 weekly versions), and the app's number checks and evidence-ID checks took effect; they have not been rerun since (v2.2.1 only changes which of several versions saved at the same moment counts as the latest). Import from the old version was tested on a copy of real old data (the original was not touched).
 - Premarket reminder was run once by hand on real data (October 11, 2026) but has not yet run at 09:05 on a trading day; this round did not re-run every external data endpoint; Watch has not yet been tested during a trading session (see "Current boundaries").
 
 Project rule: test each completed component; for significant changes, run one independent review, verify every
