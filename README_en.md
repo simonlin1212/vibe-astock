@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
-  <a href="CHANGELOG.md"><img alt="Source v2.2.1" src="https://img.shields.io/badge/source-v2.2.1-F35D2B"></a>
+  <a href="CHANGELOG.md"><img alt="Source v2.2.2" src="https://img.shields.io/badge/source-v2.2.2-F35D2B"></a>
   <img alt="China A-shares, short-term" src="https://img.shields.io/badge/market-China%20A--shares-c92a2a">
   <img alt="230 data endpoints" src="https://img.shields.io/badge/data-230%20endpoints-2f9e44">
   <img alt="AI: Claude Code, Codex, WorkBuddy, or a model API" src="https://img.shields.io/badge/AI-Claude%20Code%20%7C%20Codex%20%7C%20WorkBuddy%20%7C%20API-black">
@@ -314,7 +314,7 @@ Pushes are optional: system notifications (macOS, Linux) and Feishu, WeCom, or D
 
 The Event calendar lays out what is coming up for your watchlist and holdings over the next 7 / 30 / 90 days on one timeline, and every entry names its source:
 
-- A-shares: scheduled periodic-report dates, lock-up expiries (actual shares unlocked), and ex-dividend dates (cash per 10 shares, bonus and conversion shares). Reports past their scheduled date and still unpublished are listed separately.
+- A-shares: scheduled periodic-report dates, lock-up expiries (shares that can actually trade; when the total released differs, both are shown), and ex-dividend dates (cash per 10 shares, bonus and conversion shares). Reports past their scheduled date and still unpublished are listed separately.
 - US stocks: earnings dates (Nasdaq); dates that are only estimates are marked as estimated.
 - HK stocks: there is no per-stock event source available yet, and the page says so. The same goes for A-share ETFs, other funds, and bonds, which these sources do not cover.
 - Verdict deadlines, thesis review dates, and to-do due dates from your ledger sit on the same timeline; anything past its date and not yet handled is shown at the top.
@@ -680,13 +680,13 @@ npm run build --prefix desktop
 .venv/bin/python -m pytest .agents/skills/data-access/scripts/tests -q
 ```
 
-Latest local acceptance checks (December 26, 2026, before the v2.2.1 release, on macOS):
+Latest local acceptance checks (January 1, 2027, before the v2.2.2 release, on macOS):
 
-- orchestrator: all backend tests on Node 26, **1,477 tests: 1,467 passed, 8 Windows-specific tests skipped**; two timing-sensitive tests failed while the machine was under heavy load, and both files passed when rerun individually (6/6 and 18/18); type check passed.
-- desktop: **411/411**, type check and production build passed (the build only prints Vite's bundle-size notice); Python (calculation library 311, backtesting 653, data scripts 902): **1,866/1,866**; mypy passed on 119 files.
-- This release changes how the ledger records times and order (see the CHANGELOG): all eight ledger regression tests and both checks against the replay fixture shared by holdings and returns fail on v2.2.0 code and pass after the change, and a ledger written by v2.2.0 code reads back with the same holdings and skipped transactions after the upgrade. One independent read-only review before release (Codex 6.2 Sol) found three issues (one each of P1, P2, P3), all fixed; a follow-up review confirmed all three fixes and found no new P1 issues in normal use.
+- orchestrator: all backend tests on Node 26, **1,482 tests: 1,474 passed, 8 Windows-specific tests skipped, 0 failed**; type check passed.
+- desktop: **412/412**, type check and production build passed (the build only prints Vite's bundle-size notice); Python (calculation library 311, backtesting 653, data scripts 908): **1,872/1,872**; mypy passed on 119 files.
+- This release changes data fields, the compliance check, and the document library (see the CHANGELOG). Live fetches covered spot GPU rent and its one-year history, the dragon-tiger board for 002212, lock-up expiries for 301578 and two other stocks, shareholder counts for 600519, and a dividend proposal for 603231. One independent read-only review (Codex 6.2 Sol, together with Vibe Research) found 2 P1 and 5 P2 issues, all fixed; a re-check of the fixes found 1 new P1 that they had introduced, also fixed. The last two small changes were verified by us and not sent back for another review.
 - No Windows hardware was available: the Windows fixes in v2.1.1 and v2.1.2 were checked only on GitHub's Windows runner (which runs as administrator), and the "fails when not run as administrator" fix relies on the PR author's report from real hardware; v2.1.2's removal of deny rules and resetting of the file owner were not tested without administrator rights.
-- In v2.0.0, AI review and AI weekly review were run for real with a Claude Code subscription (written on October 10, 2026 for October 9: 4 review versions, 3 weekly versions), and the app's number checks and evidence-ID checks took effect; they have not been rerun since (v2.2.1 only changes which of several versions saved at the same moment counts as the latest). Import from the old version was tested on a copy of real old data (the original was not touched).
+- In v2.0.0, AI review and AI weekly review were run for real with a Claude Code subscription (written on October 10, 2026 for October 9: 4 review versions, 3 weekly versions), and the app's number checks and evidence-ID checks took effect; they have not been rerun since. Import from the old version was tested on a copy of real old data (the original was not touched).
 - Premarket reminder was run once by hand on real data (October 11, 2026) but has not yet run at 09:05 on a trading day; this round did not re-run every external data endpoint; Watch has not yet been tested during a trading session (see "Current boundaries").
 
 Project rule: test each completed component; for significant changes, run one independent review, verify every
